@@ -3,6 +3,11 @@
 :root{--paper:#F5F1E8;--surface:#FBF9F4;--line:#DCD4C2;--ink:#1E2320;--muted:#5E645F;--green:#2E6B4E;--red:#A64B2A;--track:#E4DCC9;
 --serif:Literata,Georgia,'Times New Roman',serif;--sans:'Golos Text','Segoe UI',system-ui,sans-serif;--mono:'IBM Plex Mono',Consolas,'Courier New',monospace}
 *{box-sizing:border-box}
+.pool-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+.pool-table th,.pool-table td{text-align:left;padding:10px 4px;border-bottom:1px solid var(--row-line);overflow-wrap:anywhere;vertical-align:top}
+.pool-table th:first-child{width:34%}
+.pool-table td{font-family:var(--mono)}
+.pool-table small{display:block;color:var(--muted);font-family:var(--sans);font-size:11px}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);display:flex;min-height:100vh}
 button,input,select{font-family:inherit;font-size:15px;color:var(--ink)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--green);outline-offset:2px}

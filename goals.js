@@ -4,6 +4,16 @@ const ds = (d) => S.y + '-' + pad(S.m + 1) + '-' + pad(d);
 const mStart = () => ds(1), mEnd = () => ds(dim());
 const key = (b, s, d) => b + ':' + s + ':' + ds(d);
 const cnt = (b, s) => { let c = 0; for (let d = 1; d <= dim(); d++) if (S.done[key(b, s, d)]) c++; return c; };
+const progressCount = (block, sub) => {
+  if (!sub.end) return cnt(block.id, sub.id);
+  const start = sub.start;
+  const end = sub.end;
+  const prefix = block.id + ':' + sub.id + ':';
+  return Object.keys(S.done).filter(mark => {
+    const date = mark.slice(prefix.length);
+    return mark.startsWith(prefix) && S.done[mark] && date >= start && date <= end && date <= TODAY;
+  }).length;
+};
 const overlaps = (o) => o.start <= mEnd() && (!o.end || o.end >= mStart());
 const inRange = (o, x) => x >= o.start && (!o.end || x <= o.end);
 const blk = (id) => S.blocks.find((b) => b.id === id);
@@ -37,7 +47,7 @@ VIEW.goals = function () {
   const cards = vis.map((bl) => {
     let dn = 0, tg = 0;
     const subs = bl.subs.filter(overlaps);
-    subs.forEach((s) => { dn += Math.min(cnt(bl.id, s.id), s.t); tg += s.t; });
+    subs.forEach((s) => { dn += Math.min(progressCount(bl, s), s.t); tg += s.t; });
     const p = tg ? Math.round(dn / tg * 100) : 0;
     return `<div class="bw"><button class="blk ${b && bl.id === b.id ? 'on' : ''}" data-act="sel" data-id="${bl.id}"><span>${esc(bl.name)}</span>
 <span style="display:flex;justify-content:space-between;width:100%;align-items:baseline"><b>${p}%</b><span class="cap" style="text-transform:none">${subs.length} подцел.</span></span>
@@ -53,7 +63,7 @@ VIEW.goals = function () {
   if (b) {
     const subs = b.subs.filter(overlaps);
     const rows = subs.map((s) => {
-      const dn = cnt(b.id, s.id);
+      const dn = progressCount(b, s);
       const cells = Array.from({ length: N }, (_, i) => {
         const d = i + 1, k = key(b.id, s.id, d), x = ds(d);
         const out = !inRange(s, x), f = x > TODAY, on = !!S.done[k];
@@ -62,7 +72,7 @@ VIEW.goals = function () {
       }).join('');
       return `<div class="grid"><div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:4px"><span style="flex:1">${esc(s.n)}</span><button class="x" style="font-size:16px;width:32px;height:32px" data-act="delsub" data-b="${b.id}" data-s="${s.id}" aria-label="Удалить подцель ${esc(s.n)}">&times;</button></div>${dateEd(s, b.id, s.id, s.n)}</div>
 <div class="days" style="${cols};--gs:${gs}">${cells}</div>
-<div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end"><span class="mono" style="font-size:13px">${dn} / <input type="number" min="1" value="${s.t}" data-chg="plan" data-b="${b.id}" data-s="${s.id}" aria-label="План на месяц: ${esc(s.n)}" style="width:52px;height:28px;padding:0 4px;font-family:var(--mono);font-size:13px"></span>
+<div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end"><span class="cap">${s.end ? 'За весь срок' : 'За месяц'}</span><span class="mono" style="font-size:13px">${dn} / <input type="number" min="1" value="${s.t}" data-chg="plan" data-b="${b.id}" data-s="${s.id}" aria-label="План ${s.end ? 'на весь срок' : 'на месяц'}: ${esc(s.n)}" style="width:52px;height:28px;padding:0 4px;font-family:var(--mono);font-size:13px"></span>
 <span class="bar" style="width:100%;height:4px"><i style="width:${Math.min(100, Math.round(dn / s.t * 100))}%"></i></span>${remHtml(s)}</div></div>`;
     }).join('');
     const tot = Array.from({ length: N }, (_, i) => {

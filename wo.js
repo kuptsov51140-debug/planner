@@ -1,6 +1,51 @@
 'use strict';
 const curSession = () => S.wo.sessions.find((s) => s.date === S.wo.sel);
 const findEx = (id) => { const s = curSession(); return s && s.ex.find((e) => e.id === id); };
+const isPool = (ex) => ex.kind === 'pool';
+const poolSeconds = (value) => /^\d+:[0-5]\d$/.test(value || '') ? Number(value.split(':')[0]) * 60 + Number(value.split(':')[1]) : null;
+const poolTime = (seconds) => { const rounded = Math.round(seconds); return Math.floor(rounded / 60) + ':' + pad(rounded % 60); };
+function poolTotals(exercises) {
+  const result = { seconds: 0, lanes: 0, timedSeconds: 0, timedLanes: 0, entries: 0 };
+  exercises.forEach(ex => ex.sets.forEach(set => {
+    const seconds = poolSeconds(set.time), lanes = Number(set.lanes);
+    if (seconds > 0) { result.seconds += seconds; result.entries++; }
+    if (ex.swim && Number.isInteger(lanes) && lanes > 0) {
+      result.lanes += lanes;
+      if (seconds > 0) { result.timedSeconds += seconds; result.timedLanes += lanes; }
+    }
+  }));
+  return result;
+}
+function poolSummary(exercises, swim) {
+  const totals = poolTotals(exercises);
+  const mean = swim ? (totals.timedLanes ? poolTime(totals.timedSeconds / totals.timedLanes) : '—') : (totals.entries ? poolTime(totals.seconds / totals.entries) : '—');
+  return { totals, mean };
+}
+function poolDayText(ex) {
+  const { totals, mean } = poolSummary([ex], ex.swim);
+  return poolTime(totals.seconds) + (ex.swim ? ' · дорожек: ' + totals.lanes + ' · среднее на дорожку: ' : ' · среднее: ') + mean;
+}
+function poolStatsHtml() {
+  const groups = new Map();
+  inPeriod().forEach(session => session.ex.filter(isPool).forEach(ex => {
+    if (!groups.has(ex.name)) groups.set(ex.name, []);
+    groups.get(ex.name).push(ex);
+  }));
+  if (!groups.size) return '<div class="sub">В этом периоде записей бассейна нет.</div>';
+  const rows = [...groups].map(([name, exercises]) => {
+    const swim = exercises[0].swim;
+    const { totals, mean } = poolSummary(exercises, swim);
+    return `<tr><th scope="row">${esc(name)}</th><td>${swim ? totals.lanes + ' дор.' : totals.entries + ' зап.'}</td><td>${poolTime(totals.seconds)}</td><td>${mean}<small>/${swim ? 'дорожку' : 'запись'}</small></td></tr>`;
+  }).join('');
+  return `<table class="pool-table"><thead><tr><th>Занятие</th><th>Всего</th><th>Время</th><th>Среднее</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function poolCardHtml(ex) {
+  return `<div class="card" style="padding:20px 24px;gap:8px"><div class="eh row" style="justify-content:space-between"><h2>${esc(ex.name)}</h2><button class="txt" data-act="delex" data-id="${ex.id}">Убрать</button></div>
+<div class="sub" style="margin:0" id="avg${ex.id}">${poolDayText(ex)}</div>
+<div class="sets cap ${ex.swim ? '' : 'nw'}"><span>№</span><span>Время, мин:сек</span>${ex.swim ? '<span>Дорожки</span>' : ''}<span></span></div>
+${ex.sets.map((set, index) => `<div class="sets ${ex.swim ? '' : 'nw'}"><span>${index + 1}</span><input type="text" inputmode="text" placeholder="02:30" value="${esc(set.time || '')}" data-chg="pooltime" data-id="${ex.id}" data-i="${index}" aria-label="${esc(ex.name)}, запись ${index + 1}: время в минутах и секундах">${ex.swim ? `<input type="number" min="1" step="1" value="${esc(set.lanes || '')}" data-chg="poollanes" data-id="${ex.id}" data-i="${index}" aria-label="${esc(ex.name)}, запись ${index + 1}: дорожки">` : ''}<button class="x" data-act="delset" data-id="${ex.id}" data-i="${index}" aria-label="Удалить запись ${index + 1}">&times;</button></div>`).join('')}
+<div><button class="btn ghost" data-act="addset" data-id="${ex.id}">+ запись</button></div></div>`;
+}
 
 // Упражнение «с собственным весом»: вес не вводится, считаются только повторы.
 // Старые записи без флага считаем такими, если во всех подходах вес указан как 0.
@@ -21,7 +66,7 @@ const inPeriod = () => { const { from, to } = rangeOf(S.wo.range); return S.wo.s
 
 function statsHtml() {
   const agg = {};
-  inPeriod().forEach((ss) => ss.ex.forEach((ex) => {
+  inPeriod().forEach((ss) => ss.ex.filter(ex => !isPool(ex)).forEach((ex) => {
     const a = agg[ex.name] || (agg[ex.name] = { n: 0, ws: 0, wn: 0, rs: 0, rn: 0 });
     const v = avgOf(ex.sets, isBw(ex));
     a.ws += v.ws; a.wn += v.wn; a.rs += v.rs; a.rn += v.rn; a.n += v.rn;
@@ -33,14 +78,15 @@ function statsHtml() {
 }
 function refreshStats() {
   const el = $('#stats'); if (el) el.innerHTML = statsHtml();
+  const pool = $('#poolstats'); if (pool) pool.innerHTML = poolStatsHtml();
   const s = curSession();
-  if (s) s.ex.forEach((ex) => { const e = $('#avg' + ex.id); if (e) e.textContent = dayAvgText(ex.sets, isBw(ex)); });
+  if (s) s.ex.forEach((ex) => { const e = $('#avg' + ex.id); if (e) e.textContent = isPool(ex) ? poolDayText(ex) : dayAvgText(ex.sets, isBw(ex)); });
 }
 
 VIEW.wo = function () {
   const W = S.wo, cur = curSession() || { ex: [] };
   const chips = W.sessions.slice().sort((a, b) => a.date < b.date ? -1 : 1).map((s) => `<button class="pill ${s.date === W.sel ? 'on' : ''}" data-act="wsel" data-v="${s.date}" aria-pressed="${s.date === W.sel}">${dlabel(s.date)}</button>`).join('');
-  const blocks = cur.ex.map((ex) => `<div class="card" style="padding:20px 24px;gap:8px">
+  const blocks = cur.ex.map((ex) => isPool(ex) ? poolCardHtml(ex) : `<div class="card" style="padding:20px 24px;gap:8px">
 <div class="eh" style="display:flex;justify-content:space-between;align-items:center;gap:8px 16px"><h2 style="font-size:22px">${esc(ex.name)}</h2>
 <div class="row" style="gap:16px"><span style="font-size:13px;color:var(--muted)">за день: <span class="mono" style="color:var(--ink)" id="avg${ex.id}">${dayAvgText(ex.sets, isBw(ex))}</span></span><label class="bwl"><input type="checkbox" ${isBw(ex) ? 'checked' : ''} data-act="togbw" data-id="${ex.id}">С собственным весом</label><button class="txt" data-act="delex" data-id="${ex.id}">Убрать</button></div></div>
 <div class="sets cap ${isBw(ex) ? 'nw' : ''}" style="border-bottom:1px solid var(--line);padding-bottom:6px"><span>№</span>${isBw(ex) ? '' : '<span>Вес, кг</span>'}<span>Повторы</span><span></span></div>
@@ -61,7 +107,7 @@ ${exEditHtml()}
 </section>
 <aside class="card"><div><h2>Средние показатели</h2></div>${periodHtml('wo')}<div class="kpi"><div><span class="cap">Тренировок</span><b>${inPeriod().filter((s) => s.ex.length).length}</b></div><div><span class="cap">Упражнений</span><b>${new Set(inPeriod().flatMap((s) => s.ex.map((e) => e.name))).size}</b></div></div>
 <div class="st cap" style="min-height:0;padding-bottom:6px;border-bottom:1px solid var(--line)"><span>Упражнение</span><span>Подх.</span><span>Ср. вес</span><span>Ср. повт.</span></div>
-<div id="stats">${statsHtml()}</div><div style="font-size:12px;color:var(--muted);line-height:1.5">Средний вес считается только по подходам с весом. У упражнений с отметкой «С собственным весом» вес не вводится, там показано «без веса».</div></aside></div>`;
+<div id="stats">${statsHtml()}</div><div style="font-size:12px;color:var(--muted);line-height:1.5">Средний вес считается только по подходам с весом. У упражнений с отметкой «С собственным весом» вес не вводится, там показано «без веса».</div><h2 style="font-size:20px">Бассейн</h2><div id="poolstats">${poolStatsHtml()}</div><div class="sub" style="margin:0">Время — минуты:секунды. Среднее на дорожку учитывает записи, где заполнены и время, и дорожки. Для бани, хамама и отдыха — среднее за запись. Период общий с таблицей выше.</div></aside></div>`;
 };
 
 ACT.wsel = (t) => { S.wo.sel = t.dataset.v; };
@@ -79,7 +125,21 @@ ACT.delsess = () => {
 };
 ACT.delex = (t) => { const s = curSession(); s.ex = s.ex.filter((e) => e.id !== +t.dataset.id); };
 ACT.delset = (t) => { findEx(+t.dataset.id).sets.splice(+t.dataset.i, 1); };
-ACT.addset = (t) => { const e = findEx(+t.dataset.id), l = e.sets[e.sets.length - 1] || { w: '', r: '' }; e.sets.push({ w: l.w, r: l.r }); };
+ACT.addset = (t) => { const e = findEx(+t.dataset.id), l = e.sets[e.sets.length - 1] || { w: '', r: '' }; e.sets.push(isPool(e) ? { time: '', lanes: '' } : { w: l.w, r: l.r }); };
+CHG.pooltime = (t) => {
+  const value = t.value.trim();
+  if (value && !(poolSeconds(value) > 0)) { t.setCustomValidity('Введите время в формате мин:сек, например 02:30.'); t.reportValidity(); return 'keep'; }
+  t.setCustomValidity('');
+  findEx(+t.dataset.id).sets[+t.dataset.i].time = value;
+  refreshStats(); return 'keep';
+};
+CHG.poollanes = (t) => {
+  const lanes = Number(t.value);
+  if (t.value && (!Number.isInteger(lanes) || lanes < 1)) { t.setCustomValidity('Укажите целое количество дорожек больше нуля.'); t.reportValidity(); return 'keep'; }
+  t.setCustomValidity('');
+  findEx(+t.dataset.id).sets[+t.dataset.i].lanes = t.value;
+  refreshStats(); return 'keep';
+};
 CHG.setw = (t) => { findEx(+t.dataset.id).sets[+t.dataset.i].w = t.value; refreshStats(); return 'keep'; };
 CHG.setr = (t) => { findEx(+t.dataset.id).sets[+t.dataset.i].r = t.value; refreshStats(); return 'keep'; };
 SUB.addsess = (f) => {
